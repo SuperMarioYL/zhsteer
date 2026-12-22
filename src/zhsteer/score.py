@@ -45,7 +45,9 @@ class Trope:
 # lookahead keeps overlapping triples counted, so a four-way 排比 scores as
 # two triples and a three-way as one.
 _CLAUSE = r"[^，,。；;！!？?\n\r]"
-_SEP = r"[，,、；;]"
+# Optional horizontal whitespace after the separator: formatting-only spaces or
+# tabs must not change trope recognition, while newlines stay clause boundaries.
+_SEP = r"[，,、；;][ \t]*"
 _PARALLEL_TRIPLE = re.compile(
     rf"(?=([\u4e00-\u9fff]{{1,2}}){_CLAUSE}{{1,20}}{_SEP}\1{_CLAUSE}{{1,20}}{_SEP}\1{_CLAUSE}{{1,20}})"
 )

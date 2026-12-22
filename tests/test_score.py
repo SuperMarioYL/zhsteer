@@ -44,6 +44,24 @@ def test_parallel_triple_counts_overlapping_runs():
     assert score_text("更高效、更智能、更普惠").hits["parallel_triple"] == 1
 
 
+def test_parallel_triple_ignores_whitespace_after_separator():
+    variants = [
+        "更高效、更智能、更普惠",
+        "更高效、 更智能、 更普惠",
+        "更高效， 更智能， 更普惠",
+        "更高效, 更智能, 更普惠",
+        "更高效 、更智能 、更普惠",
+        "更高效、\t更智能、\t更普惠",
+    ]
+    baseline = score_text(variants[0])
+    assert baseline.hits["parallel_triple"] == 1
+    for text in variants:
+        result = score_text(text)
+        assert result.hits["parallel_triple"] == 1, text
+        assert result.total == pytest.approx(baseline.total), text
+        assert result.chars == baseline.chars, text
+
+
 def test_repeated_latin_or_digit_openings_are_not_parallelism():
     # iPhone 15、16、17 is a list, not a 排比三连
     assert score_text("iPhone 15、16、17 都参加了以旧换新").hits["parallel_triple"] == 0

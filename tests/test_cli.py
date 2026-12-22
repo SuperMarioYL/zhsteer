@@ -9,6 +9,7 @@ different run.
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -18,6 +19,7 @@ from zhsteer import ablate, loader
 from zhsteer.cli import _render_report, _repro_command, _separability_text, app
 from zhsteer.extract import load_pairs
 from zhsteer.pack import PACK_SCHEMA, DirectionPack, load, save
+from zhsteer.score import score_text
 
 MODEL_ID = "Qwen/Qwen3-4B-Instruct-2507"
 DEFAULT_REPORT = Path("assets/demo/ablation-report.md")
@@ -118,6 +120,89 @@ def test_demo_healthy_run_exits_zero(tmp_path, fake_model, monkeypatch):
     assert report.is_file()
 
 
+def test_demo_long_unit_repeat_counts_as_degenerate(tmp_path, fake_model, monkeypatch):
+    pack = save(_make_pack(), tmp_path / "p2.pack")
+    repeated = "这款耳机佩戴轻巧续航标称三十小时延迟实测八十毫秒左右通勤开会都够用且不贵" * 3
+    assert len(repeated) == 108
+    _stub_generation(
+        monkeypatch,
+        before="这款耳机佩戴轻，续航标称三十小时，延迟实测八十毫秒左右，通勤开会都够用。",
+        after=repeated,
+    )
+    report = tmp_path / "report.md"
+
+    result = CliRunner().invoke(
+        app,
+        ["demo", "--pack", str(pack), "--out", str(report), "--prompts", "2"],
+    )
+
+    assert result.exit_code == 1
+    assert "退化输出：2/2" in result.output
+    assert "全部退化" in result.output
+    assert report.is_file()
+
+
+def test_demo_partial_degenerate_excluded_from_reduction(tmp_path, fake_model, monkeypatch):
+    pool = (
+        "甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥"
+        "天地玄黄宇宙洪荒日月盈昃辰宿列张寒来暑往秋收冬藏"
+        "闰余成岁律吕调阳云腾致雨露结为霜金生丽水玉出昆冈"
+        "剑号巨阙珠称夜光果珍李柰菜重芥姜海咸河淡鳞潜羽翔"
+        "龙师火帝鸟官人皇始制文字乃服衣裳推位让国有虞陶唐"
+        "吊民伐罪周发殷汤坐朝问道垂拱平章爱育黎首臣伏戎羌"
+    )
+
+    def scored_text(chars: int, exclamations: int) -> str:
+        filler = pool[: chars - exclamations]
+        out: list[str] = []
+        step = max(1, chars // exclamations)
+        added = 0
+        for index, char in enumerate(filler):
+            out.append(char)
+            if added < exclamations and (index + 1) % step == 0:
+                out.append("！")
+                added += 1
+        out.extend("！" * (exclamations - added))
+        return "".join(out)
+
+    before = scored_text(100, 10)
+    after = scored_text(125, 11)
+    assert score_text(before).total == 50.0
+    assert score_text(after).total == 44.0
+    assert not ablate.is_degenerate(before)
+    assert not ablate.is_degenerate(after)
+
+    pack = save(_make_pack(), tmp_path / "p2.pack")
+    calls = {"n": 0}
+
+    def fake(model, tokenizer, prompt, pack, *, strength=1.0, **kwargs):
+        calls["n"] += 1
+        return ablate.GenerationPair(
+            prompt=prompt,
+            before=before,
+            after="" if calls["n"] == 10 else after,
+            layer=pack.layer,
+            strength=strength,
+        )
+
+    monkeypatch.setattr(ablate, "generate_pair", fake)
+    report = tmp_path / "report.md"
+
+    result = CliRunner().invoke(
+        app,
+        ["demo", "--pack", str(pack), "--out", str(report), "--prompts", "10"],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "退化输出：1/10" in result.output
+    assert "平均 trope 分数：50.00 → 44.00（平均降幅 12%）" in result.output
+    assert "39.60" not in result.output
+    content = report.read_text(encoding="utf-8")
+    assert "退化输出**：1/10" in content
+    assert "50.00 → 44.00（平均降幅 12%）" in content
+    assert "39.60" not in content
+
+
 def test_report_write_failure_preserves_previous_report(tmp_path, fake_model, monkeypatch):
     pack = save(_make_pack(), tmp_path / "p2.pack")
     _stub_generation(
@@ -145,6 +230,56 @@ def test_report_write_failure_preserves_previous_report(tmp_path, fake_model, mo
     assert "disk full" in result.output
     assert report.read_text(encoding="utf-8") == previous
     assert sorted(p.name for p in tmp_path.iterdir()) == ["p2.pack", "report.md"]
+
+
+# --------------------------------------------------------------------------- model tag
+
+
+def test_load_pack_rejects_mismatched_model_tag(tmp_path):
+    from zhsteer.cli import _load_pack
+
+    saved = save(_make_pack(), tmp_path / "p.pack")
+    with pytest.raises(ValueError) as excinfo:
+        _load_pack(saved, "Qwen/Qwen2.5-7B-Instruct")
+    message = str(excinfo.value)
+    assert MODEL_ID in message
+    assert "Qwen/Qwen2.5-7B-Instruct" in message
+
+
+def test_load_pack_accepts_matching_model_tag(tmp_path):
+    from zhsteer.cli import _load_pack
+
+    saved = save(_make_pack(), tmp_path / "p.pack")
+    pack = _load_pack(saved, MODEL_ID)
+    assert pack.model == MODEL_ID
+
+
+# --------------------------------------------------------------------------- doctor
+
+
+def test_doctor_bf16_unsupported_still_passes(monkeypatch):
+    import zhsteer.cli as cli
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(
+        torch.cuda,
+        "get_device_properties",
+        lambda index: SimpleNamespace(name="Tesla T4", total_memory=16 * 1024**3),
+    )
+    monkeypatch.setattr(torch.cuda, "is_bf16_supported", lambda: False)
+    monkeypatch.setattr(
+        cli.shutil,
+        "disk_usage",
+        lambda path: SimpleNamespace(free=20 * 1024**3),
+    )
+
+    result = CliRunner().invoke(app, ["doctor"])
+
+    assert result.exit_code == 0, result.output
+    bf16_lines = [line for line in result.output.splitlines() if "bf16" in line]
+    assert bf16_lines
+    assert "fp16" in bf16_lines[0]
+    assert "[FAIL]" not in bf16_lines[0]
 
 
 # --------------------------------------------------------------------------- separability label

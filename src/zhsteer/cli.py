@@ -107,14 +107,11 @@ def _pack_path(model_ref: str) -> Path:
 
 
 def _load_pack(path: Path, model_id: str):
+    from zhsteer.ablate import validate_model_tag
     from zhsteer.pack import load as load_pack
 
     pack = load_pack(path)  # verifies the checksum
-    if pack.model != model_id:
-        raise ValueError(
-            f"方向包属于 {pack.model}，与 --model {model_id} 不匹配 — "
-            "pack 按模型打标，请用当前模型重新 zhsteer extract"
-        )
+    validate_model_tag(pack, model_id)
     return pack
 
 
@@ -167,16 +164,22 @@ class _RunSummary:
 
 
 def _summarize(results: list) -> _RunSummary:
-    """Aggregate ``results`` tuples once so report and CLI can never disagree."""
-    n = max(len(results), 1)
-    mean_before = sum(item[1].total for item in results) / n
-    mean_after = sum(item[2].total for item in results) / n
+    """Aggregate ``results`` tuples once so report and CLI can never disagree.
+
+    Means and reduction cover only non-degenerate After outputs: a collapsed or
+    empty generation scores 0.0, which would otherwise inflate the reduction.
+    ``total`` and ``degenerate_after`` still count every result.
+    """
+    healthy = [item for item in results if item[5]]
+    n = max(len(healthy), 1)
+    mean_before = sum(item[1].total for item in healthy) / n
+    mean_after = sum(item[2].total for item in healthy) / n
     return _RunSummary(
         total=len(results),
         mean_before=mean_before,
         mean_after=mean_after,
         mean_reduction=(mean_before - mean_after) / mean_before if mean_before > 0 else 0.0,
-        degenerate_after=sum(1 for item in results if not item[5]),
+        degenerate_after=len(results) - len(healthy),
     )
 
 
@@ -218,7 +221,7 @@ def doctor() -> None:
     """体检本机是否满足 v0.2 的运行条件：CUDA、>= 16GB 显存、模型下载磁盘空间。"""
     import torch
 
-    rows: list[tuple[str, bool, str]] = []
+    rows: list[tuple[str, bool | None, str]] = []
     rows.append(("Python >= 3.12", sys.version_info >= (3, 12), sys.version.split()[0]))
     rows.append(("torch", True, torch.__version__))
 
@@ -234,7 +237,12 @@ def doctor() -> None:
         vram_gb = props.total_memory / 1024**3
         rows.append(("CUDA", True, f"{props.name}"))
         rows.append((f"显存 >= {MIN_VRAM_GB:.0f}GB", vram_gb >= MIN_VRAM_GB, f"{vram_gb:.1f}GB"))
-        rows.append(("bf16", torch.cuda.is_bf16_supported(), "支持" if torch.cuda.is_bf16_supported() else "不支持，将回退 fp16"))
+        if torch.cuda.is_bf16_supported():
+            rows.append(("bf16", True, "支持"))
+        else:
+            # bf16 is optional: loader falls back to float16, so this row is
+            # informational and must not fail the run.
+            rows.append(("bf16", None, "不支持，将回退 fp16（不影响运行）"))
     else:
         rows.append(("CUDA", False, "无可用 CUDA 设备"))
         rows.append((f"显存 >= {MIN_VRAM_GB:.0f}GB", False, "未检测到 GPU"))
@@ -246,6 +254,10 @@ def doctor() -> None:
     ok = True
     typer.echo("zhsteer doctor")
     for name, passed, detail in rows:
+        if passed is None:
+            mark = typer.style("INFO", fg=typer.colors.CYAN)
+            typer.echo(f"  [{mark}] {name}：{detail}")
+            continue
         ok &= passed
         mark = typer.style("PASS", fg=typer.colors.GREEN) if passed else typer.style("FAIL", fg=typer.colors.RED)
         typer.echo(f"  [{mark}] {name}：{detail}")

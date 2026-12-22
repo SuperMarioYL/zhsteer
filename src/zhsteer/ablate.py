@@ -90,6 +90,61 @@ def _decoder_layers(model: torch.nn.Module) -> torch.nn.ModuleList:
     return layers
 
 
+def _model_identity(model: torch.nn.Module) -> str | None:
+    """Return the model id a loaded HF model exposes, or ``None`` when it has none."""
+    config = getattr(model, "config", None)
+    candidates = (
+        getattr(config, "_name_or_path", None) if config is not None else None,
+        getattr(model, "name_or_path", None),
+    )
+    for candidate in candidates:
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate.strip()
+    return None
+
+
+def _normalized_model_id(model_id: str) -> str:
+    from zhsteer.loader import resolve_model_id
+
+    try:
+        return resolve_model_id(model_id)
+    except ValueError:
+        # Not a known alias or an org/name repo id (e.g. a local directory name):
+        # compare it as written instead of rejecting the model outright.
+        return model_id
+
+
+def validate_model_tag(pack: DirectionPack, target: torch.nn.Module | str) -> None:
+    """Reject a pack extracted for a different model than the one about to be steered.
+
+    ``target`` is either the loaded model (identity read from
+    ``model.config._name_or_path`` or ``model.name_or_path``) or an explicit
+    model id string. Known aliases are normalized through
+    ``zhsteer.loader.resolve_model_id`` so ``qwen3-4b`` matches
+    ``Qwen/Qwen3-4B-Instruct-2507``.
+
+    A model that exposes neither identity attribute cannot be verified: the tag
+    check is skipped (an explicit documented limitation), while layer-range and
+    direction-shape validation still apply. On mismatch this raises
+    ``ValueError`` naming both ``pack.model`` and the resolved target id.
+    """
+    if isinstance(target, str):
+        raw_id = target.strip()
+        if not raw_id:
+            raise ValueError("target model id is empty")
+    else:
+        raw_id = _model_identity(target)
+        if raw_id is None:
+            return
+    target_id = _normalized_model_id(raw_id)
+    if _normalized_model_id(pack.model) == target_id:
+        return
+    raise ValueError(
+        f"方向包属于 {pack.model}，与目标模型 {target_id} 不匹配 — "
+        "pack 按模型打标，请用当前模型重新 zhsteer extract"
+    )
+
+
 class _ProjectionOutHook:
     """Forward hook projecting the direction out of one layer's residual output.
 
@@ -156,10 +211,14 @@ def steer(
         with steer(model, pack, strength=0.9):
             output = model.generate(**inputs)
 
+    The pack's model tag is checked against the model's config identity; a
+    mismatch raises ``ValueError`` naming both ids. A model that exposes no
+    identity is not tag-checked (documented in :func:`validate_model_tag`).
     Arguments are validated at call time; the hook registers on block entry and
     is removed on exit — even when the block raises — so a steered call can
     never leak into surrounding generations.
     """
+    validate_model_tag(pack, model)
     hook = _ProjectionOutHook(pack.layer, pack.direction, _validated_strength(strength))
     layers = _decoder_layers(model)
     if hook.layer >= len(layers):
@@ -198,12 +257,15 @@ def generate_pair(
     otherwise — a deterministic default keeps before/after attributable to the
     ablation rather than to sampling noise. Instruct models get the tokenizer's
     chat template applied when it ships one; ``use_chat_template=False`` feeds
-    the raw prompt (base-model style completion).
+    the raw prompt (base-model style completion). The pack's model tag is
+    validated before any generation, so a mismatched pack fails without spending
+    a plain generation; a model with no exposed identity is not tag-checked.
     """
     if not isinstance(prompt, str) or not prompt.strip():
         raise ValueError("prompt must be a non-empty string")
     if max_new_tokens < 1:
         raise ValueError(f"max_new_tokens must be >= 1, got {max_new_tokens}")
+    validate_model_tag(pack, model)
 
     device = next(model.parameters()).device
     text = prompt
@@ -241,10 +303,10 @@ def generate_pair(
 
 
 # Degeneracy bar: a unit of 1-4 characters repeated 6+ times in a row, or a
-# unit of 5-24 characters repeated 3+ times. The higher short-unit bar keeps
-# legitimate reduplication ("哈哈哈哈") out; genuine 排比 paraphrases its
-# clauses, so exact triple repetition of a longer unit is always collapse.
-_DEGENERATE_MAX_UNIT = 24
+# longer unit repeated 3+ times. The higher short-unit bar keeps legitimate
+# reduplication ("哈哈哈哈") out; genuine 排比 paraphrases its clauses, so exact
+# triple repetition of any longer unit is always collapse. Candidate units run
+# up to len(text) // 3 — the longest unit that can appear three times in a row.
 _DEGENERATE_SHORT_UNIT = 4
 _DEGENERATE_SHORT_REPEATS = 6
 _DEGENERATE_LONG_REPEATS = 3
@@ -258,7 +320,8 @@ def is_degenerate(text: str) -> bool:
     """
     if not text or not text.strip():
         return True
-    for unit_len in range(1, _DEGENERATE_MAX_UNIT + 1):
+    max_unit = len(text) // _DEGENERATE_LONG_REPEATS
+    for unit_len in range(1, max_unit + 1):
         repeats = (
             _DEGENERATE_SHORT_REPEATS
             if unit_len <= _DEGENERATE_SHORT_UNIT
