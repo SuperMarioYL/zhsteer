@@ -32,15 +32,15 @@ zhsteer moves the same job into the weights:
 2. At generation time, project that direction out of the residual stream: `x ← x − (x·d̂)d̂`. The register never reaches the output, while the orthogonal content subspace is untouched.
 3. It ships as a callable inference primitive — a `steer()` context manager or `--ablate 0.9` — that plugs next to your existing transformers call like `temperature` does. Extraction runs once per model version; an Agent content pipeline stops re-washing every article.
 
-## Read this first: what v0.2 honestly claims
+## Read this first: what v0.3 honestly claims
 
-- **Validated on Qwen/Qwen3-4B-Instruct-2507 only.** DirectionPacks are model-tagged and checksum-verified; loading one into a different model is rejected.
-- **Chinese-output separability is exactly the falsifier experiment v0.2 exists to run.** The plan's falsification bars: ≥ 90% held-out pair separability, ≥ 20% mean trope-score reduction, zero degenerate outputs. These numbers should come from your own GPU — run `zhsteer demo` and read the report. If the bars are not met, the negative result is worth publishing too; that is why the report, not the repo, is the launch artifact.
+- **Validated on Qwen/Qwen3-4B-Instruct-2507 only.** DirectionPacks are model-tagged and checksum-verified; loading one into a different model is rejected (the CLI, `steer()`, and `generate_pair()` all enforce the same check).
+- **Chinese-output separability is exactly the falsifier experiment v0.3 exists to run.** The plan's falsification bars: ≥ 90% held-out pair separability, ≥ 20% mean trope-score reduction, zero degenerate outputs. These numbers should come from your own GPU — run `zhsteer demo` and read the report. If the bars are not met, the negative result is worth publishing too; that is why the report, not the repo, is the launch artifact.
 - **The bundled [`assets/demo/ablation-report.md`](./assets/demo/ablation-report.md) is a report template** — the full structure with placeholder values, not measured results. Your own `zhsteer demo` run overwrites that path with measured data.
 
 ## Install
 
-Requirements: NVIDIA GPU (≥ 16GB VRAM), Python 3.12+, [uv](https://docs.astral.sh/uv/). macOS and CPU inference are out of scope for v0.2.
+Requirements: NVIDIA GPU (≥ 16GB VRAM), Python 3.12+, [uv](https://docs.astral.sh/uv/). macOS and CPU inference are out of scope for v0.3.
 
 ```bash
 git clone https://github.com/SuperMarioYL/zhsteer
@@ -101,6 +101,12 @@ The report and the CLI summary share one aggregation, so they cannot disagree. S
 - With `--pack`, "Minimal pairs (extraction)" records the pack's own pairs hash; a different `--pairs` prompt file is listed separately as the prompt source.
 - The "Reproduce" line lists only the non-default flags actually used; with no held-out split in the pair file, separability is labelled in-sample and the ≥90% held-out bar is stated as unevaluated.
 
+Since v0.3:
+
+- Degeneracy detection covers repeated units of any length (3+ repeats; the 6-repeat rule for 1–4 character reduplication stays), so a long sentence repeated verbatim counts; when only some After sides are degenerate, means and reduction use non-degenerate outputs only while `Degenerate outputs: N/total` is still printed separately.
+- Parallel-triple matching ignores spaces or tabs after a clause separator (`，,、；;`), so formatting-only differences no longer change the score.
+- `steer()` and `generate_pair()` enforce the same model-tag check as the CLI; `pack.save` and the report write use temp file + fsync + atomic replace; `doctor`'s bf16 row is informational (falls back to fp16 instead of failing); the wheel ships the bundled minimal pairs, so non-editable installs resolve the default `extract` / `demo`.
+
 ## How it works
 
 ```text
@@ -150,9 +156,9 @@ The scorer covers nine classes of Chinese AI-register signals: parallel triples,
 
 ## Known limitations
 
-- v0.2 validates one model, Qwen3-4B-Instruct-2507; switching models requires re-extracting the pack (the schema is model-tagged, so mismatches fail loudly).
+- v0.3 validates one model, Qwen3-4B-Instruct-2507; switching models requires re-extracting the pack (the schema is model-tagged, so mismatches fail loudly).
 - HF transformers inference only; vLLM / SGLang / OpenAI-compatible serving integration is not implemented.
-- Single direction, single layer; multi-direction composition (style × format × language) is out of scope for v0.2.
+- Single direction, single layer; multi-direction composition (style × format × language) is out of scope for v0.3.
 - The scorer is a deterministic lexicon metric, not an LLM-as-judge review — it measures register density, not writing quality.
 - The bundled minimal pairs are hand-written and cover common content scenarios, not an exhaustive set; pass `--pairs` with your own set for custom domains.
 

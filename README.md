@@ -32,15 +32,15 @@ zhsteer 把同一件事挪到权重层：
 2. 生成时把这个方向从残差流里投影掉：`x ← x − (x·d̂)d̂`。腔调在生成源头就不再进入输出，与之正交的内容子空间不受影响；
 3. 它交付为一个可调用的推理原语——`steer()` 上下文管理器或 `--ablate 0.9`，像 `temperature` 一样接在你现有的 transformers 调用旁边。方向提取每个模型版本只做一次，Agent 内容管线不必逐篇重洗。
 
-## 先读这段：v0.2 的诚实边界
+## 先读这段：v0.3 的诚实边界
 
-- **只在 Qwen/Qwen3-4B-Instruct-2507 上验证过。** DirectionPack 按模型打标并校验 checksum，拿到别的模型上会拒绝加载。
-- **“中文输出的方向可分性”正是 v0.2 仍在跑通的证伪实验。** 计划设定的证伪线：held-out 最小对可分性 ≥ 90%，平均 trope 分数降幅 ≥ 20%，且无退化输出。这些数字应当来自你自己的 GPU——跑一遍 `zhsteer demo`，读报告。不达标？负结果本身也值得发布，这正是本项目把报告设为核心产物的原因。
+- **只在 Qwen/Qwen3-4B-Instruct-2507 上验证过。** DirectionPack 按模型打标并校验 checksum，拿到别的模型上会拒绝加载（`steer()` / `generate_pair()` 与 CLI 同样校验）。
+- **“中文输出的方向可分性”正是 v0.3 仍在跑通的证伪实验。** 计划设定的证伪线：held-out 最小对可分性 ≥ 90%，平均 trope 分数降幅 ≥ 20%，且无退化输出。这些数字应当来自你自己的 GPU——跑一遍 `zhsteer demo`，读报告。不达标？负结果本身也值得发布，这正是本项目把报告设为核心产物的原因。
 - **仓库内置的 [`assets/demo/ablation-report.md`](./assets/demo/ablation-report.md) 是报告模板**，结构完整、数值全部为占位符，不是实测结果。真实数据由你的 `zhsteer demo` 运行写回该路径。
 
 ## 安装
 
-要求：NVIDIA GPU（≥ 16GB 显存）、Python 3.12+、[uv](https://docs.astral.sh/uv/)。macOS / CPU 推理不在 v0.2 支持范围。
+要求：NVIDIA GPU（≥ 16GB 显存）、Python 3.12+、[uv](https://docs.astral.sh/uv/)。macOS / CPU 推理不在 v0.3 支持范围。
 
 ```bash
 git clone https://github.com/SuperMarioYL/zhsteer
@@ -100,6 +100,12 @@ trope 分数：<XX.XX> → <XX.XX>（降幅 <XX%>）；退化检查：通过
 - `--pack` 复用时，"最小对（提取）"记录 pack 自己的 pairs 哈希；`--pairs` 提示词文件不同则单独列为"提示词来源"。
 - "复现"行只列出实际使用的非默认参数；`--pairs` 没有 held-out 划分时，可分性标注为 in-sample，并说明 ≥90% 证伪线未评估。
 
+v0.3 起：
+
+- 退化检查覆盖任意长度的连续重复单元（≥3 次，1–4 字叠词保留 6 次规则），长句整段复读同样计数；部分退化时，均值与降幅只按非退化输出计算，`退化输出：N/total` 仍单独打印。
+- 排比三连识别忽略分隔符（`，,、；;`）后的空格/制表符，仅格式差异不再改变分数。
+- `steer()` / `generate_pair()` 与 CLI 使用同一个模型标签校验；`pack.save` 与报告写入改为临时文件 + fsync + 原子替换；`doctor` 的 bf16 行是提示项（不支持时回退 fp16，不再判失败）；wheel 内置种子最小对，非 editable 安装也能解析默认 `extract` / `demo`。
+
 ## 工作原理
 
 ```text
@@ -149,9 +155,9 @@ with steer(model, pack, strength=0.9):
 
 ## 已知局限
 
-- v0.2 只验证 Qwen3-4B-Instruct-2507 一个模型；换模型需重新提取 pack（schema 已按模型打标，不会静默错配）。
+- v0.3 只验证 Qwen3-4B-Instruct-2507 一个模型；换模型需重新提取 pack（schema 已按模型打标，不会静默错配）。
 - 仅支持 HF transformers 推理循环；vLLM / SGLang / OpenAI 兼容 serving 集成未实现。
-- 单方向、单层消融；风格 × 格式 × 语言的多方向组合不在 v0.2。
+- 单方向、单层消融；风格 × 格式 × 语言的多方向组合不在 v0.3。
 - 打分器是词表口径的确定性评分，不是 LLM-as-judge 的质量评审——它度量腔调密度，不度量文采。
 - 种子最小对为手工编写，覆盖常见内容场景但非穷举；自定义场景请用 `--pairs` 换成你自己的集合。
 

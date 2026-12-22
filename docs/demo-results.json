@@ -1,9 +1,9 @@
 {
   "project": "zhsteer",
-  "version": "0.2.0",
-  "recorded_at": "2026-11-19",
+  "version": "0.3.0",
+  "recorded_at": "2026-12-23",
   "environment": {
-    "os": "macOS 15 (arm64)",
+    "os": "macOS 27.3 (arm64)",
     "python": "3.14.4",
     "torch": "2.13.0",
     "transformers": "5.14.1",
@@ -11,7 +11,7 @@
   },
   "gpu_happy_path": {
     "status": "not_executed_in_this_environment",
-    "why": "v0.2 只支持 CUDA >= 16GB VRAM（macOS/CPU 推理在计划中明确排除）。本机无 CUDA GPU，无法下载并运行 ~8GB 的 Qwen3-4B-Instruct-2507 完整链路。",
+    "why": "v0.3 只支持 CUDA >= 16GB VRAM（macOS/CPU 推理在计划中明确排除）。本机无 CUDA GPU，无法下载并运行 ~8GB 的 Qwen3-4B-Instruct-2507 完整链路。",
     "command": "uv run zhsteer demo --model qwen3-4b",
     "expected_artifact": "assets/demo/ablation-report.md",
     "expected_effort": "一条命令；模型首次下载 ~8GB；预计 ~30 分钟（16GB 消费级 GPU）",
@@ -21,19 +21,19 @@
     {
       "what": "单元测试：提取机制（合成张量 fixture）、DirectionPack 完整性、trope 打分器、内置最小对契约（64 组 / 12 held-out）、CLI 报告与 demo 汇总",
       "command": "python3 -m pytest -q",
-      "output": "57 passed in 2.32s",
+      "output": "73 passed in 2.66s",
       "note": "fixture 为合成嵌入 + 注入到指定层的方向分量，不下载任何模型。"
     },
     {
-      "what": "v0.2.0 修复回归（新增用例在 v0.1.0 源码上已验证为红）",
-      "command": "python3 -m pytest -q tests/test_cli.py tests/test_pack.py tests/test_extract.py",
-      "output": "46 passed in 2.36s",
-      "note": "v0.1.0 上：损坏 pack 泄露 UnpicklingError/RuntimeError；bf16 257-token 池化为 1.0039 而非 1.0；After 侧全部退化的 demo 退出码 0 并打印 100% 降幅。"
+      "what": "v0.3.0 七项修复回归用例（新增 16 个用例：长句重复退化、模型标签校验、原子写入、排比三连空白、部分退化降幅、doctor bf16 提示、wheel 内置最小对）",
+      "command": "python3 -m pytest -q tests/test_ablate.py tests/test_cli.py tests/test_pack.py tests/test_score.py",
+      "output": "60 passed in 2.65s",
+      "note": "test_extract.py 另有 13 passed；v0.2.0 基线为 57 个用例。"
     },
     {
       "what": "CLI 装配：五个子命令 + --version",
       "command": "python3 -m zhsteer.cli --help && python3 -m zhsteer.cli --version",
-      "output": "doctor / extract / generate / demo / score；0.2.0"
+      "output": "doctor / extract / generate / demo / score；0.3.0"
     },
     {
       "what": "trope 打分器（确定性，无需模型）",
@@ -57,15 +57,16 @@
     {
       "what": "doctor 体检在无 CUDA 机器上的行为（逐项列出 + 非零退出码）",
       "command": "zhsteer doctor",
-      "output": "[PASS] Python >= 3.12：3.14.4 / [PASS] torch：2.13.0 / [PASS] transformers：5.14.1 / [FAIL] CUDA：无可用 CUDA 设备 / [FAIL] 显存 >= 16GB：未检测到 GPU / [PASS] 磁盘可用 >= 12GB：475.5GB；退出码 1"
+      "output": "[PASS] Python >= 3.12：3.14.4 / [PASS] torch：2.13.0 / [PASS] transformers：5.14.1 / [FAIL] CUDA：无可用 CUDA 设备 / [FAIL] 显存 >= 16GB：未检测到 GPU / [PASS] 磁盘可用 >= 12GB：688.7GB；退出码 1"
     },
     {
-      "what": "打包：wheel + sdist 可构建（release.yml 的构建步骤）",
-      "command": "uv build --out-dir /tmp/zhsteer-dist-v020",
+      "what": "打包：wheel + sdist 可构建（release.yml 的构建步骤），wheel 内含内置最小对",
+      "command": "uv build --out-dir /tmp/zhsteer-dist-v030",
       "output": [
-        "zhsteer-0.2.0-py3-none-any.whl",
-        "zhsteer-0.2.0.tar.gz"
-      ]
+        "zhsteer-0.3.0-py3-none-any.whl",
+        "zhsteer-0.3.0.tar.gz"
+      ],
+      "note": "wheel 列表包含 zhsteer/data/seed_pairs.zh.yaml。"
     },
     {
       "what": "内置最小对质量契约（由 tests/test_extract.py::test_bundled_seed_pairs_contract 固定）",

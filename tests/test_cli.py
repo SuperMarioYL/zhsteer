@@ -446,7 +446,7 @@ def test_cli_version_prints_the_package_version():
     result = CliRunner().invoke(app, ["--version"])
 
     assert result.exit_code == 0
-    assert result.output.strip() == __version__ == "0.2.0"
+    assert result.output.strip() == __version__ == "0.3.0"
 
 
 # --------------------------------------------------------------------------- bundled pairs sanity

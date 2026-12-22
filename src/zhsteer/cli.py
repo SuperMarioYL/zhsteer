@@ -218,7 +218,7 @@ def _repro_command(
 
 @app.command()
 def doctor() -> None:
-    """体检本机是否满足 v0.2 的运行条件：CUDA、>= 16GB 显存、模型下载磁盘空间。"""
+    """体检本机是否满足 v0.3 的运行条件：CUDA、>= 16GB 显存、模型下载磁盘空间。"""
     import torch
 
     rows: list[tuple[str, bool | None, str]] = []
@@ -265,7 +265,7 @@ def doctor() -> None:
     if ok:
         typer.echo("可以运行 zhsteer demo --model qwen3-4b")
     else:
-        typer.secho("未通过：v0.2 只支持 CUDA >= 16GB VRAM（macOS / CPU 不在支持范围）。", fg=typer.colors.RED, err=True)
+        typer.secho("未通过：v0.3 只支持 CUDA >= 16GB VRAM（macOS / CPU 不在支持范围）。", fg=typer.colors.RED, err=True)
         raise typer.Exit(1)
 
 
@@ -274,7 +274,7 @@ def doctor() -> None:
 
 @app.command()
 def extract(
-    model: Annotated[str, typer.Option("--model", "-m", help="模型别名或 HF repo id（v0.2 只验证 qwen3-4b）")] = "qwen3-4b",
+    model: Annotated[str, typer.Option("--model", "-m", help="模型别名或 HF repo id（v0.3 只验证 qwen3-4b）")] = "qwen3-4b",
     pairs: Annotated[str | None, typer.Option("--pairs", help="最小对 YAML（默认用内置 pairs/seed_pairs.zh.yaml）")] = None,
     out: Annotated[str | None, typer.Option("--out", "-o", help="方向包输出路径")] = None,
     layer: Annotated[int | None, typer.Option("--layer", min=0, help="强制指定层（默认自动选训练集可分性最高层）")] = None,
@@ -458,7 +458,7 @@ def _render_report(
 
 @app.command()
 def demo(
-    model: Annotated[str, typer.Option("--model", "-m", help="模型别名或 HF repo id（v0.2 只验证 qwen3-4b）")] = "qwen3-4b",
+    model: Annotated[str, typer.Option("--model", "-m", help="模型别名或 HF repo id（v0.3 只验证 qwen3-4b）")] = "qwen3-4b",
     pairs: Annotated[str | None, typer.Option("--pairs", help="最小对 YAML（默认用内置集合）")] = None,
     pack_path: Annotated[Path | None, typer.Option("--pack", "-p", help="复用已有方向包（默认现场重新提取）")] = None,
     out: Annotated[Path, typer.Option("--out", "-o", help="报告输出路径")] = Path(DEFAULT_REPORT),
