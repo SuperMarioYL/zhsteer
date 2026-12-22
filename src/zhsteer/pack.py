@@ -18,8 +18,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 
 import torch
 
@@ -107,6 +111,32 @@ def verify(pack: DirectionPack, *, checksum: str | None = None) -> None:
         raise PackError("checksum mismatch: the pack file was corrupted or edited")
 
 
+def _atomic_write(path: Path, write: Callable[[BinaryIO], None]) -> Path:
+    """Write through a sibling temp file, fsync, then replace atomically.
+
+    A failure partway leaves any existing file at ``path`` untouched and removes
+    the temporary file.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            write(handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+    return path
+
+
+def write_atomic(path: str | Path, data: bytes) -> Path:
+    """Write bytes atomically: temp file, fsync, os.replace; returns the path."""
+    return _atomic_write(Path(path), lambda handle: handle.write(data))
+
+
 def save(pack: DirectionPack, path: str | Path) -> Path:
     """Write the pack as a single checksummed artifact; returns the path."""
     verify(pack)
@@ -119,10 +149,7 @@ def save(pack: DirectionPack, path: str | Path) -> Path:
         "validation": pack.validation,
         "checksum": pack_checksum(pack),
     }
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(payload, path)
-    return path
+    return _atomic_write(Path(path), lambda handle: torch.save(payload, handle))
 
 
 def load(path: str | Path, *, verify_checksum: bool = True) -> DirectionPack:

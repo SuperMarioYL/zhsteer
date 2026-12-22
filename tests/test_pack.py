@@ -51,6 +51,30 @@ def test_save_and_load_round_trip(tmp_path):
     assert loaded.direction.dtype is torch.float32
 
 
+def test_save_overwrites_existing_pack(tmp_path):
+    path = save(make_pack(layer=21), tmp_path / "pack")
+    save(make_pack(seed=1, layer=5), path)
+    assert load(path).layer == 5
+    assert [p.name for p in tmp_path.iterdir()] == ["pack"]
+
+
+def test_save_preserves_existing_pack_on_write_failure(tmp_path, monkeypatch):
+    path = save(make_pack(layer=21), tmp_path / "pack")
+    original = path.read_bytes()
+
+    def failing_save(payload, handle, *args, **kwargs):
+        handle.write(b"partial garbage")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(torch, "save", failing_save)
+    with pytest.raises(OSError, match="disk full"):
+        save(make_pack(seed=1, layer=5), path)
+
+    assert path.read_bytes() == original
+    assert load(path).layer == 21
+    assert [p.name for p in tmp_path.iterdir()] == ["pack"]
+
+
 def test_checksum_is_deterministic_and_field_sensitive(tmp_path):
     pack = make_pack()
     save(pack, tmp_path / "a.pack")

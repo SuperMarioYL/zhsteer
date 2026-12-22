@@ -118,6 +118,35 @@ def test_demo_healthy_run_exits_zero(tmp_path, fake_model, monkeypatch):
     assert report.is_file()
 
 
+def test_report_write_failure_preserves_previous_report(tmp_path, fake_model, monkeypatch):
+    pack = save(_make_pack(), tmp_path / "p2.pack")
+    _stub_generation(
+        monkeypatch,
+        before="值得注意的是，更高效、更智能、更普惠！",
+        after="这款耳机佩戴轻，续航标称三十小时，延迟实测八十毫秒左右，通勤开会都够用。",
+    )
+    report = tmp_path / "report.md"
+    previous = "上一次的完整报告内容\n" * 20
+    report.write_text(previous, encoding="utf-8")
+
+    import zhsteer.pack as pack_module
+
+    def failing_write(path, data):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(pack_module, "write_atomic", failing_write)
+
+    result = CliRunner().invoke(
+        app,
+        ["demo", "--pack", str(pack), "--out", str(report), "--prompts", "2"],
+    )
+
+    assert result.exit_code == 1
+    assert "disk full" in result.output
+    assert report.read_text(encoding="utf-8") == previous
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["p2.pack", "report.md"]
+
+
 # --------------------------------------------------------------------------- separability label
 
 

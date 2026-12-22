@@ -459,6 +459,7 @@ def demo(
     with _errors():
         from zhsteer.ablate import generate_pair, is_degenerate
         from zhsteer.extract import load_pairs
+        from zhsteer.pack import write_atomic
         from zhsteer.score import reduction, score_text
 
         reused_pack = pack_path is not None
@@ -542,8 +543,7 @@ def demo(
                 batch_size=batch_size,
             ),
         )
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(report, encoding="utf-8")
+        write_atomic(out, report.encode("utf-8"))
 
         summary = _summarize(results)
         typer.echo(f"报告已写入 {out}")
