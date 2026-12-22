@@ -291,3 +291,41 @@ def test_cli_version_prints_the_package_version():
 def test_default_pairs_still_have_a_real_held_out_split():
     pairset = load_pairs(PAIRS_PATH)
     assert sum(1 for pair in pairset.pairs if pair.held_out) == 12
+
+
+def test_bundled_pairs_resolve_from_installed_package(tmp_path):
+    """A non-editable install resolves the seed pairs shipped inside the package."""
+    import os
+    import shutil
+    import subprocess
+    import sys
+
+    site_packages = tmp_path / "site-packages"
+    package_dir = site_packages / "zhsteer"
+    shutil.copytree(
+        PAIRS_PATH.parents[1] / "src" / "zhsteer",
+        package_dir,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+    bundled = package_dir / "data" / "seed_pairs.zh.yaml"
+    bundled.parent.mkdir(parents=True)
+    shutil.copy2(PAIRS_PATH, bundled)
+
+    outside = tmp_path / "run"
+    outside.mkdir()
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(site_packages)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from zhsteer.cli import _resolve_pairs; print(_resolve_pairs(None))",
+        ],
+        cwd=outside,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert Path(result.stdout.strip()) == bundled.resolve()

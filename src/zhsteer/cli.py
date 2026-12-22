@@ -80,13 +80,18 @@ def _errors():
 
 
 def _resolve_pairs(pairs: str | None) -> Path:
-    """Explicit --pairs, else the bundled seed set from the repo checkout."""
+    """Explicit --pairs, else the bundled seed set from the checkout or installed wheel."""
     if pairs:
         path = Path(pairs)
         if not path.is_file():
             raise FileNotFoundError(f"pairs 文件不存在：{path}")
         return path
-    candidates = [Path(DEFAULT_PAIRS), Path(__file__).resolve().parents[2] / DEFAULT_PAIRS]
+    package_dir = Path(__file__).resolve().parent
+    candidates = [
+        Path(DEFAULT_PAIRS),
+        package_dir.parents[1] / DEFAULT_PAIRS,
+        package_dir / "data" / "seed_pairs.zh.yaml",
+    ]
     for candidate in candidates:
         if candidate.is_file():
             return candidate
