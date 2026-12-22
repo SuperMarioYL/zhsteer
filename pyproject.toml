@@ -44,5 +44,10 @@ default-groups = ["test"]
 [tool.hatch.build.targets.wheel]
 packages = ["src/zhsteer"]
 
+# The bundled minimal pairs are data the CLI resolves from the installed package,
+# so ship them inside the wheel at the packaged location.
+[tool.hatch.build.targets.wheel.force-include]
+"pairs/seed_pairs.zh.yaml" = "zhsteer/data/seed_pairs.zh.yaml"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
